@@ -1,0 +1,12 @@
+# Зафіксовані версії (перевірено з Ray 2.55.1). ray НЕ ставимо тут —
+# він уже є в образі воркера потрібної версії; pip-апгрейд зламав би клієнт.
+ultralytics==8.4.71
+wandb==0.27.2
+torch==2.12.1
+torchvision==0.27.1
+opencv-python
+Pillow
+numpy
+matplotlib
+pyyaml
+python-dotenv

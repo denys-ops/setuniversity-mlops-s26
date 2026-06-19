@@ -1,0 +1,10 @@
+# Зафіксовані версії (перевірено з Ray 2.55.1). Версія ray має збігатися
+# з кластером і локальним клієнтом, інакше ray-client не підключиться.
+wandb==0.27.2
+ultralytics==8.4.71
+python-dotenv
+torch==2.12.1
+torchvision==0.27.1
+pyyaml
+ray[default]==2.55.1
+tensorboard

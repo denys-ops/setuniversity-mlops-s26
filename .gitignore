@@ -1,0 +1,71 @@
+# ─── Python ──────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.Python
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Tooling / caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# ─── Secrets / credentials ───────────────────────────────────────────
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.aws/
+AWSCLIV2.pkg
+
+# ─── Docker stack runtime data (Label Studio / Postgres / MinIO) ─────
+**/postgres-data/
+**/minio-data/
+**/mydata/
+
+# ─── ML datasets / models / exports ──────────────────────────────────
+dataset/
+*.zip
+*.pt
+*.onnx
+*.pkl
+*.h5
+*.ckpt
+*.pth
+
+# ─── Experiment tracking (Weights & Biases) ──────────────────────────
+wandb/
+**/wandb/
+artifacts/
+**/artifacts/
+
+# ─── Згенеровані результати інференсу / тренування ───────────────────
+# ultralytics складає сюди ваги/прев'ю при локальному train/predict
+runs/
+**/runs/
+# вихідні зображення тестів інференсу (наприклад, ray-deploy/test.py -> output.jpeg)
+output.jpeg
+output.jpg
+# пакування моделі для SageMaker
+model.tar.gz
+sagemaker_model/
+
+# ─── OS / editor cruft ───────────────────────────────────────────────
+.DS_Store
+**/.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/
