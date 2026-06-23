@@ -5,6 +5,29 @@
 **Weights & Biases** і зберігаємо версії моделей у реєстрі. Окремо розглядаємо
 автомасштабування воркерів (scale-from-zero) та моніторинг кластера.
 
+## Найпростіший приклад: лінійна регресія + трекінг у W&B (локально)
+
+Перш ніж переходити до Ray і YOLO, найпростіший кейс «навчити модель і побачити
+дані тренування у Weights & Biases» — лінійна регресія (прогноз ціни авто за роком)
+у каталозі `lr/`. Потрібен лише акаунт W&B і Python — кластер НЕ потрібен.
+
+```bash
+cd lr
+cp .env.example .env          # впишіть свій WANDB_API_KEY (https://wandb.ai/authorize)
+pip install -r requirements.txt
+python train.py
+```
+
+`train.py` логує у W&B криву `loss` по епохах (`wandb.log`), стежить за параметрами
+моделі (`wandb.watch`), наприкінці зберігає `linear_regression_model.pth` і
+завантажує його як **артефакт**. У дашборді W&B (проєкт `car_price_prediction`,
+запуск `linear_regression`) одразу видно графік навчання і збережений артефакт.
+
+> **Звʼязок із модулем інференсу:** щоб цю модель забрав `4-Inference`, артефакт
+> треба просунути у **W&B Model Registry** під назвою `linear_regression` — саме
+> його тягне `4-Inference/FastAPI_Docker/download_model.py`
+> (`model-registry/linear_regression:latest`).
+
 ## Необхідні налаштування
 1. Акаунти у AWS, W&B
 2. Розгорнутий Ray кластер 
@@ -44,22 +67,31 @@ https://docs.amazonaws.cn/en_us/dlami/latest/devguide/what-is-dlami.html
 https://docs.ray.io/en/latest/cluster/vms/references/ray-cluster-configuration.html
 https://docs.ray.io/en/latest/cluster/vms/references/ray-cluster-cli.html
 
-## Тренування моделі на Ray кластері
+## Тренування моделі на Ray кластері (GPU, AWS)
 
-Усі команди нижче виконуються з директорії `yolo-gpu/`.
+Усі команди нижче виконуються з директорії `yolo-gpu/`. Залежності на вузлах
+AWS-кластера ставляться один раз при його підйомі (`setup_commands` у
+`ray-aws/cluster-config-aws.yaml`) — це AWS-аналог «запеченого образу», тож
+кожне завдання їх більше не встановлює.
 
-Спочатку перевіряємо роботу тренування локально
+Подання тренування відбувається через **Ray Jobs API** (а не Ray Client):
+драйвер працює НА кластері, тож логи видно у вкладці **Jobs** дашборду, а саме
+тренування — це `@ray.remote(num_gpus=1)`-задача (видно у вкладці **Tasks**).
+
+Спочатку прокидаємо дашборд head-вузла на локальний порт 8265:
+```bash
+ray dashboard ray-aws/cluster-config-aws.yaml   # тримає тунель http://localhost:8265
+```
+В іншому терміналі подаємо завдання (з директорії `yolo-gpu/`):
 ```bash
 cd yolo-gpu
-pip install -r requirements.txt
-python train_yolo.py
+python submit_job.py
+# або з прямою адресою дашборду:
+# RAY_DASHBOARD=http://<RAY_HEAD_IP>:8265 python submit_job.py
 ```
-Тепер перевіряємо, щоб працював запуск тренування на кластері з локального
-середовища. Адресу Ray-кластера задаємо через `--ray-address` або змінну
-`RAY_ADDRESS` (за замовчуванням — `http://localhost:8265`):
-```bash
-python run_ray_training.py --ray-address http://<RAY_HEAD_IP>:8265
-```
+Параметри тренування задаються у `yolo-gpu/config.yaml` (модель, датасет,
+epochs/batch/imgsz, `device: "0"` — GPU). Логи дивимось у дашборді або через
+`ray job logs <job_id> --address http://localhost:8265`.
 
 Перевіряємо дані експерименту та створюємо нову версію моделі у W&B
 
@@ -112,14 +144,22 @@ chmod +x setup_cluster.sh
 
 Скрипт виконає наступні дії:
 1. Створить Kind кластер
-2. Встановить стек моніторингу (Prometheus + Grafana) через Helm
-3. Встановить KubeRay operator через Helm
-4. Розгорне Ray кластер з налаштованими параметрами
-5. Імпортує Ray-дашборди в Grafana та налаштує port-forwarding
+2. **Збере локальний образ воркера** `ray-worker:2.55.1-py310-yolo` із «запеченими»
+   залежностями (torch+cpu, ultralytics, opencv, ваги yolov8n.pt, датасет coco8)
+   і завантажить його в обидві ноди kind (`docker/build-local.sh`)
+3. Встановить стек моніторингу (Prometheus + Grafana) через Helm
+4. Встановить KubeRay operator через Helm
+5. Розгорне Ray кластер на запеченому образі з налаштованими параметрами
+6. Імпортує Ray-дашборди в Grafana та налаштує port-forwarding
 
-> Перший запуск довгий: head-нода тягне образ Ray (~950 MB, кілька хвилин).
-> Docker Desktop варто виділити щонайменше 6 CPU / 8 GB — head-поду потрібно
-> ≥2 CPU, інакше Ray GCS впирається в throttling і под лишається NotReady.
+> **Навіщо запечений образ:** інакше воркер на кожному холодному старті ставив би
+> torch/ultralytics через `pip` (~15-20 хв і нестабільно). З образом тренування
+> стартує за секунди, а scale-from-zero лишається.
+>
+> Перший `setup_cluster.sh` довгий (~20-30 хв): одноразова збірка образу + його
+> завантаження в kind (~3.6 GB). Далі шари кешуються, а самі тренування — швидкі.
+> Docker Desktop варто виділити щонайменше **6 CPU / 10-12 GB RAM** і достатньо
+> диску під образ; head-поду треба ≥2 CPU, інакше Ray GCS впирається в throttling.
 
 ### Перевірка роботи кластера
 
@@ -157,6 +197,25 @@ ray.shutdown()
 "
 ```
 
+### Найпростіше тренування на кластері (lr)
+
+Найшвидший спосіб запустити РЕАЛЬНЕ тренування на кластері — подати простий скрипт
+`lr/train.py` як Ray Job (без `@ray.remote` і без обгорток). torch і wandb уже є в
+образі воркера, тож додатково нічого ставити не треба:
+
+```bash
+cd lr
+export WANDB_API_KEY=...   # з https://wandb.ai/authorize
+ray job submit --address http://localhost:8265 \
+  --working-dir . \
+  --runtime-env-json "{\"env_vars\":{\"WANDB_API_KEY\":\"$WANDB_API_KEY\"},\"excludes\":[\"wandb\",\"*.pth\"]}" \
+  -- python train.py
+```
+
+Драйвер (простий скрипт) виконується на кластері, тож логи тренування видно у
+вкладці **Jobs** дашборду (http://localhost:8265). Це найпростіший приклад Jobs API;
+складніший — тренування YOLO нижче (`@ray.remote`, autoscaling, GPU).
+
 ### Демонстрація автомасштабування (scale-from-zero)
 
 Кластер стартує з 0 воркерів (`worker.minReplicas: 0`), а head має `num-cpus: 0`.
@@ -173,20 +232,32 @@ python k8s/autoscale_demo.py
 ```
 
 Скрипт надсилає кілька задач по 1 CPU; у виводі видно, що вони відпрацювали
-на автоматично піднятих воркер-подах (а не на head). Перший запуск повільніший —
-воркер-нода тягне образ Ray.
+на автоматично піднятих воркер-подах (а не на head). Образ уже завантажено в ноди
+під час `setup_cluster.sh`, тож воркери піднімаються швидко (без скачування) —
+затримка лише на старт пода (~до хвилини) і гасіння назад після простою.
 
 ### Навчання моделі на KubeRay використовуючи CPU
 
-Перед запуском має бути активним port-forward `ray://localhost:10001` (його
-налаштовує `setup_cluster.sh`). Скрипт `submit_job.py` підключається до Ray
-і запускає тренування YOLO на CPU:
+Тренування подаємо через **Ray Jobs API** (port-forward `http://localhost:8265`
+налаштовує `setup_cluster.sh`). Драйвер працює НА кластері, а саме тренування —
+це `@ray.remote`-задача `train_on_worker`, тож:
+- логи видно у вкладці **Jobs** дашборду (а не лише в терміналі);
+- задача видно у вкладці **Tasks**.
+
+Залежності вже запечені в образ воркера, тож `pip install` на воркері не
+виконується — тренування стартує за секунди. Локально потрібен лише
+встановлений `ray` (з кроку «Встановлення Ray» вище), повний `requirements.txt`
+ставити не треба — він призначений для образу.
 
 ```bash
 cd yolo-cpu
-pip install -r requirements.txt
 python submit_job.py
+# статус/логи за потреби:
+# ray job logs <job_id> --address http://localhost:8265
 ```
+
+> Якщо змінювали `yolo-cpu/requirements.txt`, перезберіть образ:
+> `bash k8s/docker/build-local.sh` (збірка + `kind load`).
 
 ### Управління кластером
 

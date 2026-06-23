@@ -1,10 +1,18 @@
-# Зафіксовані версії (перевірено з Ray 2.55.1). Версія ray має збігатися
-# з кластером і локальним клієнтом, інакше ray-client не підключиться.
-wandb==0.27.2
+# Зафіксовані версії (перевірено з Ray 2.55.1). ray НЕ ставимо тут —
+# він уже є на вузлах AWS-кластера потрібної версії (setup_commands у
+# cluster-config-aws.yaml); pip-апгрейд зламав би клієнт.
+#
+# УВАГА: на відміну від yolo-cpu, тут torch БЕЗ суфікса +cpu — на GPU-інстансі
+# (g4dn.xlarge, CUDA) потрібна саме CUDA-збірка torch, щоб тренувати на відеокарті.
 ultralytics==8.4.71
-python-dotenv
+wandb==0.27.2
 torch==2.12.1
 torchvision==0.27.1
+opencv-python
+Pillow
+# numpy фіксуємо під версію в базовому оточенні Ray (1.26.4), інакше ultralytics
+# підтягне numpy 2.x і вбудований pandas впаде: "numpy.dtype size changed".
+numpy==1.26.4
+matplotlib
 pyyaml
-ray[default]==2.55.1
-tensorboard
+python-dotenv

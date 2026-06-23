@@ -31,4 +31,21 @@ ENV OPENCV_IO_ENABLE_JASPER=0
 ENV QT_QPA_PLATFORM=offscreen
 ENV MPLBACKEND=Agg
 
+# Кеп потоків BLAS/torch на рівні образу (страховка поверх env у values),
+# щоб тренування не насичувало всі ядра вузла.
+ENV OMP_NUM_THREADS=2
+ENV MKL_NUM_THREADS=2
+ENV OPENBLAS_NUM_THREADS=2
+ENV NUMEXPR_NUM_THREADS=2
+
 USER 1000
+
+# «Запікаємо» Python-залежності тренування в образ — щоб на воркері НЕ було
+# багатохвилинного `pip install` (torch/ultralytics) при кожному холодному старті.
+# requirements.txt копіює сюди docker/build-local.sh перед збіркою.
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt
+
+# Закешовуємо ваги yolov8n.pt і датасет coco8 у образ для швидкості запуску.
+RUN python -c "from ultralytics import YOLO; YOLO('yolov8n.pt')" || true
+RUN python -c "from ultralytics.data.utils import check_det_dataset; check_det_dataset('coco8.yaml')" || true

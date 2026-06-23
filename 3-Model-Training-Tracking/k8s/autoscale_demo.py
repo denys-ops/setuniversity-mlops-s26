@@ -29,7 +29,7 @@ NUM_TASKS = int(os.getenv("NUM_TASKS", "3"))
 
 
 @ray.remote(num_cpus=1)
-def busy_task(i: int, hold_seconds: int = 60) -> str:
+def busy_task(i: int, hold_seconds: int = 25) -> str:
     """Займає 1 CPU на hold_seconds — щоб встигнути побачити масштабування."""
     host = socket.gethostname()
     print(f"  ▶️  задача {i} стартувала на поді {host}")

@@ -1,0 +1,26 @@
+# Конфігурація тренування YOLOv8 (GPU, AWS Ray-кластер)
+model: yolov8n.pt
+data: coco8.yaml  # вбудований датасет для демо
+
+# Параметри тренування (GPU).
+# На GPU (T4 на g4dn.xlarge) можна дозволити більший batch і повний imgsz —
+# рахує відеокарта, а не CPU.
+epochs: 3
+batch: 32
+imgsz: 640
+device: "0"        # GPU 0. Ray сам виставляє CUDA_VISIBLE_DEVICES для задачі з num_gpus=1
+workers: 8
+
+# Налаштування оптимізатора
+optimizer: "Adam"
+lr0: 0.01
+momentum: 0.937
+weight_decay: 0.0005
+
+# Інтеграція W&B
+wandb_project: "setuniversity-mlops-s26"
+run_name: "yolo-gpu-ray-training"
+
+# Збереження моделі
+save: true
+save_period: 5

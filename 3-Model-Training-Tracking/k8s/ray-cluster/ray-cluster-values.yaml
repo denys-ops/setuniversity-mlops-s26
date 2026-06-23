@@ -1,11 +1,13 @@
 # Конфігурація образу.
-# Використовуємо ОФІЦІЙНИЙ multi-arch образ Ray (amd64 + arm64) — працює і на
-# Apple Silicon, і на x86 студентів. Залежності для тренування (ultralytics тощо)
-# ставляться на воркері в рантаймі через ray_job.py.
+# Локально «запечений» образ із залежностями тренування (torch+cpu/ultralytics/opencv
+# + ваги yolov8n.pt і датасет coco8). Це прибирає `pip install` на холодному воркері
+# — старт тренування миттєвий, при цьому scale-from-zero для autoscale-демо лишається.
+# Образ збирає і вантажить у kind docker/build-local.sh (виклик у setup_cluster.sh).
+# pullPolicy: Never — беремо лише локально завантажений образ, у реєстр не ходимо.
 image:
-  repository: rayproject/ray
-  tag: "2.55.1-py310"
-  pullPolicy: IfNotPresent
+  repository: ray-worker
+  tag: "2.55.1-py310-yolo"
+  pullPolicy: Never
 
 # Конфігурація головного вузла
 head:
@@ -20,7 +22,7 @@ head:
     num-cpus: "0"
     dashboard-host: "0.0.0.0"
     metrics-export-port: "8080"
-  
+
   # Змінні середовища для інтеграції з Grafana
   containerEnv:
   - name: RAY_GRAFANA_IFRAME_HOST
@@ -31,19 +33,17 @@ head:
     value: "http://prometheus-kube-prometheus-prometheus.prometheus-system.svc:9090"
   - name: RAY_PROMETHEUS_NAME
     value: "Prometheus"
-  
-  # Ресурси головного вузла.
-  # ВАЖЛИВО: head запускає GCS + dashboard + autoscaler, і ліміту в 1 CPU
-  # замало — контейнер впирається в cgroup-throttling, GCS не встигає
-  # відповідати на health-проби, і под нескінченно лишається NotReady.
-  # Даємо щонайменше 2 CPU.
+
+  # Ресурси головного вузла — ЖОРСТКІ ліміти (limits == requests, без overcommit).
+  # head запускає GCS + dashboard + autoscaler; 2 CPU вистачає, а фіксований
+  # ліміт гарантує, що head не «з'їсть» ядра в control-plane вузла.
   resources:
     limits:
       cpu: "2"
-      memory: "6Gi"
+      memory: "3Gi"
     requests:
-      cpu: "1"
-      memory: "6Gi"
+      cpu: "2"
+      memory: "3Gi"
 
   # https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/
   # Дозволяємо scheduling kuberay подів на master / control-plane 
@@ -71,12 +71,18 @@ head:
 worker:
   replicas: 0
   minReplicas: 0
-  maxReplicas: 10
-  
-  # Параметри Ray для робочих вузлів
+  # maxReplicas знижено з 10 до 4: на ноутбуці більше воркерів все одно не
+  # розміститься, а спроби autoscaler-а їх підняти лише створюють thrashing.
+  maxReplicas: 4
+
+  # Параметри Ray для робочих вузлів.
+  # num-cpus: "1" — кожен воркер віддає Ray рівно 1 логічний CPU. Тоді autoscale_demo
+  # (1 CPU на задачу) піднімає окремий воркер під кожну задачу — наочно видно
+  # масштабування. Реальні ядра для torch обмежені cgroup-лімітом нижче + OMP.
   rayStartParams:
+    num-cpus: "1"
     metrics-export-port: "8080"
-  
+
   # Змінні середовища для робочих вузлів
   containerEnv:
   - name: RAY_GRAFANA_IFRAME_HOST
@@ -87,17 +93,36 @@ worker:
     value: "http://prometheus-kube-prometheus-prometheus.prometheus-system.svc:9090"
   - name: RAY_PROMETHEUS_NAME
     value: "Prometheus"
-  
-  # Ресурси робочого вузла. cpu:1 замало для встановлення залежностей
-  # (ultralytics/torch) і самого тренування — воркер впирається в throttling.
-  # Даємо 2 CPU, щоб задачі не «висіли».
+  # КРИТИЧНО для стабільності: torch/OpenMP за замовчуванням стартує потік на
+  # КОЖНЕ фізичне ядро (тут 11) і насичує весь CPU → kube-scheduler і
+  # controller-manager не встигають відповідати на проби і падають у CrashLoop,
+  # а разом з ними «висне» розміщення подів і autoscaling. Жорстко обмежуємо
+  # кількість потоків BLAS/torch до 2, щоб лишити ядра для control-plane.
+  - name: OMP_NUM_THREADS
+    value: "2"
+  - name: MKL_NUM_THREADS
+    value: "2"
+  - name: OPENBLAS_NUM_THREADS
+    value: "2"
+  - name: NUMEXPR_NUM_THREADS
+    value: "2"
+  # Кеш pip на спільному hostPath /data: torch/ultralytics завантажуються з мережі
+  # лише ОДИН раз, далі переустановка на свіжому воркері — це лише розпакування з
+  # кешу (хвилини замість ~18 хв). Кеш переживає і перестворення воркера, і
+  # перестворення кластера (/tmp/kubeflow-data на хості зберігається).
+  - name: PIP_CACHE_DIR
+    value: "/data/pip-cache"
+
+  # Ресурси робочого вузла — ЖОРСТКІ ліміти (limits == requests, без overcommit).
+  # cgroup-ліміт 2 CPU фізично не дає одному тренуванню зайняти більше 2 ядер,
+  # тож control-plane завжди має вільні ядра.
   resources:
     limits:
       cpu: "2"
-      memory: "4Gi"
+      memory: "3Gi"
     requests:
-      cpu: "1"
-      memory: "4Gi"
+      cpu: "2"
+      memory: "3Gi"
 
   # mount binding for /data from the kind & host
   volumes:

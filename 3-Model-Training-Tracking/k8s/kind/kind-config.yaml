@@ -16,7 +16,10 @@ nodes:
     kind: InitConfiguration
     nodeRegistration:
       kubeletExtraArgs:
-        system-reserved: memory=1Gi
+        # Резервуємо CPU+пам'ять під kubelet і control-plane, щоб тренування
+        # (torch) не виголоджувало планувальник і він не падав у CrashLoop.
+        system-reserved: cpu=1,memory=1Gi
+        kube-reserved: cpu=1,memory=512Mi
         eviction-hard: memory.available<500Mi
         eviction-soft: memory.available<1Gi
         eviction-soft-grace-period: memory.available=30s
@@ -29,7 +32,9 @@ nodes:
     kind: JoinConfiguration
     nodeRegistration:
       kubeletExtraArgs:
-        system-reserved: memory=1Gi
+        # Резервуємо CPU+пам'ять під kubelet, щоб тренування не виголоджувало вузол.
+        system-reserved: cpu=1,memory=1Gi
+        kube-reserved: cpu=1,memory=512Mi
         eviction-hard: memory.available<500Mi
         eviction-soft: memory.available<1Gi
         eviction-soft-grace-period: memory.available=30s

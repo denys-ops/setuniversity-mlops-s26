@@ -1,6 +1,6 @@
 cluster_name: AWS-Ray-Cluster-MLOps  # Назва кластеру
 
-max_workers: 5  # Максимальна кількість worker вузлів у кластері
+max_workers: 2  # Максимальна кількість worker вузлів (узгоджено з ray.worker.default.max_workers)
 
 provider:
   type: aws  # Тип провайдера - AWS
@@ -19,7 +19,7 @@ available_node_types:  # Визначення типів вузлів, дост�
     resources: {"CPU": 0}  # Встановлюємо ресурси CPU на 0 для головного вузла
     node_config:  # Конфігурація EC2 інстансу для head вузла
       InstanceType: m5.large  # Тип інстансу AWS EC2 для head вузла
-      ImageId: ami-033b807ac5c8c76e2  # ID образу AMI для head вузла
+      ImageId: ami-02584dd48f685760d  # ID образу AMI для head вузла
 
   ray.worker.default:  # Конфігурація для worker вузлів
     min_workers: 0  # Мінімальна кількість worker вузлів
@@ -27,18 +27,23 @@ available_node_types:  # Визначення типів вузлів, дост�
     resources: {}  # Ресурси, які будуть доступні на worker вузлах (може бути залишено порожнім)
     node_config:  # Конфігурація EC2 інстансу для worker вузлів
       InstanceType: g4dn.xlarge  # Тип інстансу AWS EC2 для worker вузлів
-      ImageId: ami-033b807ac5c8c76e2  # ID образу AMI для worker вузлів
+      ImageId: ami-02584dd48f685760d  # ID образу AMI для worker вузлів
 
 head_node_type: ray.head.default  # Визначення типу вузла для head вузла
 
-setup_commands:  # Команди для встановлення необхідного програмного забезпечення
+setup_commands:  # Виконуються ОДИН раз при підйомі кожного вузла — це AWS-аналог
+                 # «запеченого образу»: далі завдання не ставлять залежності щоразу.
+                 # УВАГА: numpy==1.26.4 має колеса лише для Python 3.10–3.12. DLAMI
+                 # (Ubuntu 22.04) несе Python 3.10 — у межах вікна. Якщо в AMI Python
+                 # 3.13+, зафіксуйте інтерпретатор (venv на python3.12) перед pip.
+  # Системні бібліотеки для OpenCV (ultralytics) + утиліти
+  - sudo apt-get update && sudo apt-get install -y libgl1-mesa-glx libglib2.0-0 libsm6 libxext6 libxrender-dev libgomp1 wget tar jq
   - pip install "ray[all]==2.55.1"  # Ray фіксованої версії (має збігатися з локальним клієнтом)
-  - pip install torch torchvision  # Встановлення PyTorch
-  - pip install fastapi  # Встановлення FastAPI
-  - pip install uvicorn  # Встановлення Uvicorn
-  - sudo apt-get update && sudo apt-get install -y wget tar jq  # Встановлення wget, tar, jq
-  - pip install boto3  # Встановлення Boto3
-  - pip install ultralytics # Встановлення ultralytics
+  # CUDA-torch (GPU-інстанс g4dn) — версії під yolo-gpu/requirements.txt
+  - pip install torch==2.12.1 torchvision==0.27.1
+  # Тренувальні залежності з фіксованими версіями; numpy==1.26.4 щоб не зламати pandas (ABI)
+  - pip install ultralytics==8.4.71 wandb==0.27.2 numpy==1.26.4 opencv-python python-dotenv pyyaml
+  - pip install fastapi uvicorn boto3  # FastAPI/Uvicorn (Ray Serve) + Boto3
 
 head_setup_commands:  # Додаткові команди для head вузла
   - echo "Head setup complete"

@@ -19,6 +19,13 @@ kind create cluster --config kind/kind-config.yaml
 echo "Waiting for cluster to be ready..."
 kubectl wait --for=condition=ready nodes --all --timeout=300s
 
+echo "=== 1b. Building & loading worker image with baked deps ==="
+# Збираємо локальний образ із «запеченими» torch/ultralytics/opencv + ваги/датасет
+# і вантажимо його на обидві kind-ноди. Завдяки цьому на воркері немає pip install
+# при холодному старті, а перший autoscale не тягне образ із мережі під час демо.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+bash "${SCRIPT_DIR}/docker/build-local.sh"
+
 echo "=== 2. Installing Prometheus Stack ==="
 # https://docs.ray.io/en/latest/cluster/kubernetes/k8s-ecosystem/prometheus-grafana.html
 # Додаємо Helm репозиторії

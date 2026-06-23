@@ -1,18 +1,25 @@
 #!/usr/bin/env python3
 """
-Демонстрація прямого підключення до Ray кластера
-Запуск: python direct_ray_demo.py
+Демонстрація ПРЯМОГО підключення до Ray кластера через Ray Client.
+
+Це навмисно простий приклад на Ray Client (ray://) для інтерактивного показу
+@ray.remote. Для реального тренування використовуємо Ray Jobs API (див.
+yolo-cpu/submit_job.py) — там драйвер працює на кластері й логи видно в дашборді.
+
+Запуск (потрібен port-forward ray://localhost:10001 із setup_cluster.sh):
+    python direct_ray_demo.py
 """
 
+import os
 import ray
 import time
 import random
 
 print("🚀 Демонстрація прямого підключення до Ray кластера")
 
-# Підключаємося до Ray кластера через зовнішню адресу
+# Підключаємося до Ray кластера через Ray Client (адресу можна перевизначити RAY_ADDRESS)
 print("📡 Підключення до Ray кластера...")
-ray.init(address="ray://localhost:10001")
+ray.init(address=os.getenv("RAY_ADDRESS", "ray://localhost:10001"))
 
 print(f"✅ Підключено до кластера: {ray.cluster_resources()}")
 

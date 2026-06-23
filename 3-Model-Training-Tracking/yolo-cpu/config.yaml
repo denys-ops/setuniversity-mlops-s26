@@ -2,12 +2,15 @@
 model: yolov8n.pt
 data: coco8.yaml  # Використовуємо вбудований датасет для демонстрації
 
-# Параметри тренування
-epochs: 3
-batch: 16
-imgsz: 640
+# Параметри тренування.
+# Полегшено для швидкого демо на ноутбуці (CPU): менший imgsz дає ~4x менше
+# обчислень, маленький batch і 1 dataloader-воркер не перевантажують ядра,
+# щоб не голодував control-plane kind-кластера.
+epochs: 2
+batch: 8
+imgsz: 320
 device: cpu
-workers: 2
+workers: 1
 
 # Налаштування оптимізатора
 optimizer: "Adam"
