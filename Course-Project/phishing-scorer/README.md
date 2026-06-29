@@ -17,6 +17,8 @@ MLOps-цикл (HW1–HW5 + фінальний проєкт).
 На відміну від капстоуну (де мітки брали готовими з `zefang-liu`), тут — **реальна
 ручна розмітка** і датасет під версіонуванням замість «захардкоджених» у ноутбуці даних.
 
+**🎥 Демо (4 хв):** https://www.loom.com/share/ea492f8e34b741e08e02bb17ba28ca7b
+
 ### Стек
 
 | Компонент | Інструмент | Доступ |
@@ -117,11 +119,9 @@ python src/build_label_sample.py parse data/labeled/data_labled_v1.json labeled_
 
 ## Версіонування датасету (DVC + MinIO)
 
-DVC уже ініціалізовано в корені репо; remote `minio` налаштовано на bucket
+DVC ініціалізовано в корені репо; remote `minio` налаштовано на bucket
 `phishing-dvc-storage`. Креди лежать у `.dvc/config.local` (gitignored), не в git.
-
-DVC уже ініціалізовано; всі команди — з кореня репо. Робота ведеться у гілці
-`hw1-data-management`.
+Усі команди — з кореня репо.
 
 ```bash
 # (одноразово, якщо клонуєш заново — креди remote)
@@ -173,5 +173,5 @@ raw (synthetic_benchmark.csv + test.parquet)
 
 - **`verdict`** → тренування / augmentation-пул, continue-train (HW2).
 - **`obviousness` 1–10** → калібрація моделі (Spearman vs `P(phish)`, HW2) і
-  drift-моніторинг public ↔ corporate (HW4).
+  drift-моніторинг public <-> corporate (HW4).
 - Той самий rendered-text контракт → сервінг `POST /score` (HW3).
