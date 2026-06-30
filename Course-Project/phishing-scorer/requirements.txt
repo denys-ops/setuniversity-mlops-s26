@@ -18,3 +18,7 @@ transformers==4.57.6
 # ─── HW1 Data Management ───
 dvc[s3]==3.55.2
 pathspec==0.12.1   # pin: dvc/scmrepo needs _DIR_MARK; newer pathspec drops it
+
+# ─── HW2 Training + Tracking ───
+wandb==0.28.0
+PyYAML==6.0.3

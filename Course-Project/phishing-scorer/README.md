@@ -175,3 +175,76 @@ raw (synthetic_benchmark.csv + test.parquet)
 - **`obviousness` 1–10** → калібрація моделі (Spearman vs `P(phish)`, HW2) і
   drift-моніторинг public <-> corporate (HW4).
 - Той самий rendered-text контракт → сервінг `POST /score` (HW3).
+
+---
+
+# HW2 — Тренування моделей та трекінг експериментів
+
+**Мета:** параметризований пайплайн тренування + трекінг (W&B) + реєстр моделей.
+
+**🎥 Демо (2 хв):** https://www.loom.com/share/4fb9883c456d4e1fa4e0f6f844083747
+
+> Тренувальний датасет — публічні `train/val/test.parquet` (~12k, DVC). 45 ручних
+> міток із HW1 замалі для тренування — вони слугують **калібраційним eval**
+> (obviousness vs модельне `P(phish)`), зшиваючи HW1 → HW2.
+
+### Стек і запуски
+
+| Що | Інструмент |
+|---|---|
+| Тренування | `src/train.py` (HF Trainer, device-agnostic: cuda → mps → cpu), params у `params.yaml` |
+| Трекінг | **Weights & Biases** (публічний проєкт `phishing-scorer`) — метрики, гіперпараметри, артефакти |
+| Реєстр | W&B Artifacts → Model Registry (`distilbert-base`, `distilbert-aug`) |
+| GPU | важкі ран­и DistilBERT — на **Colab** (`notebooks/train_colab.ipynb`), бо локально лише MPS |
+
+Порівнювані запуски (кожен = окремий W&B run):
+- `baseline` — TF-IDF + LogReg (точка відліку, F1 ≈ 0.981);
+- `distilbert --variant base` — fine-tune на публічних даних;
+- `distilbert --variant aug` — continue-train на корпоративному синтетичному міксі (рецепт F9).
+
+### Як запустити
+
+```bash
+# логін у трекер (один раз)
+wandb login
+
+# baseline + base — локально (baseline швидкий; base на MPS повільніше)
+python src/train.py baseline
+python src/train.py distilbert --variant base
+
+# важкі ран­и на Colab GPU — див. notebooks/train_colab.ipynb
+#   (clone гілки → wandb login → train.py base/aug; дані з HF через DATA_SOURCE=hf)
+
+# augmented (потребує базової моделі)
+python src/train.py distilbert --variant aug --base-model models/distilbert-base
+```
+
+Параметри (`params.yaml`): `model`, `max_length`, `epochs`, `lr`, `batch_size`,
+`weight_decay`, рецепт `augment`, `wandb.project`. Env-оверайди: `DATA_SOURCE=hf`,
+`WANDB_PROJECT`.
+
+### Реєстр моделей
+
+Кожен ран вантажить модель як W&B-артефакт (`distilbert-base`, `distilbert-aug`).
+Залінковано в нову W&B **Registry** (тип `model`), колекції:
+- `wandb-registry-model/distilbert-base` (alias `base`)
+- `wandb-registry-model/distilbert-aug` (alias `aug`)
+
+```python
+# як це зроблено (новий Registry; старий model-registry мігровано)
+run = wandb.init(project="phishing-scorer", job_type="registry")
+art = run.use_artifact("distilbert-aug:latest")
+run.link_artifact(art, target_path="wandb-registry-model/distilbert-aug", aliases=["aug"])
+```
+
+HW3 тягтиме модель із реєстру за колекцією/аліасом
+(`use_artifact("wandb-registry-model/distilbert-aug:aug")`).
+
+### Артефакти HW2
+
+- `src/preprocess.py` — спільний `html_to_scoring_text` (контракт train/serve).
+- `src/data.py` — `load_splits()` (parquet/DVC) або `rebuild()` (HF, для Colab).
+- `src/train.py` — baseline + DistilBERT (base/aug) з W&B.
+- `params.yaml` — гіперпараметри. Моделі — у W&B (не в git; `models/`, `out/`, `wandb/` ігноруються).
+
+**W&B проєкт:** https://wandb.ai/denkondrat13-set-university/phishing-scorer
