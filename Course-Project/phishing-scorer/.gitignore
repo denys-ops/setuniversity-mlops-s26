@@ -1,0 +1,5 @@
+/data
+# HW2: local training outputs (models go to W&B artifacts, not git)
+/models
+/out
+/wandb
