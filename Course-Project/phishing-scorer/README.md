@@ -248,3 +248,141 @@ HW3 тягтиме модель із реєстру за колекцією/ал
 - `params.yaml` — гіперпараметри. Моделі — у W&B (не в git; `models/`, `out/`, `wandb/` ігноруються).
 
 **W&B проєкт:** https://wandb.ai/denkondrat13-set-university/phishing-scorer
+
+---
+
+# HW3 — Інференс (FastAPI + Docker, ONNX-INT8)
+
+Сервіс, що **тягне модель із W&B Model Registry** (а не хардкодить її в репо) і віддає
+калібрований вердикт + шкалу очевидності фішингу для сирого листа. Вхід — `subject`+`html`;
+сервіс сам застосовує **той самий** контракт препроцесингу `html_to_scoring_text`, що й на
+тренуванні (нема train/serve skew), і температурну калібрацію.
+
+Два бекенди під реальний Whalen-юзкейс (реактивний скоринг у редакторі лурів):
+- **`/predict`** → **ONNX-INT8** (за замовч.) — швидкий шлях для per-keystroke скорингу;
+- **`/explain`** → **PyTorch + Captum** (Integrated Gradients) — токенні атрибуції для
+  інлайн-підсвітки; on-demand (клік «Explain»), тому латентність тут не критична, а
+  PyTorch-модель вантажиться лінійно — при першому виклику.
+
+### Стек
+
+| Компонент | Вибір |
+|---|---|
+| Сервінг | FastAPI + Uvicorn у Docker (CPU) |
+| Швидкий бекенд | ONNX Runtime, `wandb-registry-model/distilbert-aug-onnx:int8` (дефолт) |
+| Explain / fallback | PyTorch, `wandb-registry-model/distilbert-aug:aug` |
+| Контракт | сирий лист → `html_to_scoring_text` → DistilBERT → `softmax(logits/T)` |
+
+### Ендпоінти
+
+| Метод | Шлях | Опис |
+|---|---|---|
+| `POST` | `/predict` | скоринг одного листа (ONNX-INT8) |
+| `POST` | `/predict/batch` | скоринг списку листів |
+| `POST` | `/explain` | скоринг + токенні атрибуції (PyTorch, on-demand) |
+| `GET` | `/health` | статус сервісу + бекенд |
+| `GET` | `/docs` | інтерактивний Swagger UI |
+
+Відповідь `/predict`:
+
+```json
+{ "label": "phishing", "p_phish": 0.987, "raw_p": 0.981, "obviousness_1_10": 9.9 }
+```
+
+`p_phish` — калібрована ймовірність (temperature scaling), `obviousness_1_10 = 1 + 9·p_phish`
+— людиноорієнтована шкала «наскільки очевидний фішинг» (головний вихід для Whalen).
+`/explain` додає `tokens: [{token, attr}]`: `+attr` тягне у бік **phishing**, `−attr` — у бік **legit**.
+
+### 0. (одноразово) Зареєструвати ONNX-INT8 у реєстрі
+
+Експорт тягне PyTorch-`aug` із реєстру → ONNX → INT8 → parity-чек → реєструє нову колекцію
+`distilbert-aug-onnx`. Локальний Python не потрібен — запускаємо **всередині serve-образу**:
+
+```bash
+cd Course-Project/phishing-scorer
+docker compose build serve
+docker compose run --rm --entrypoint python serve export_onnx.py
+# -> wandb-registry-model/distilbert-aug-onnx:int8
+```
+
+### Як запустити (єдиний стек HW1–HW3)
+
+`docker-compose.yml` піднімає все паралельно без конфліктів портів:
+
+| Сервіс | URL | ДЗ |
+|---|---|---|
+| `label-studio` | http://localhost:8080 | HW1 |
+| `minio` console | http://localhost:9001 | HW1 |
+| `serve` (Swagger `/docs`) | **http://localhost:8088** | HW3 |
+
+```bash
+cd Course-Project/phishing-scorer
+docker compose up -d              # весь стек (serve тягне модель за WANDB_API_KEY із ./.env)
+# або лише інференс:
+docker compose up -d serve
+
+# PyTorch-бекенд замість ONNX (fallback):  BACKEND=torch docker compose up -d serve
+```
+
+Сервіс на старті тягне ONNX-INT8 у контейнер і слухає `:8088`. PyTorch-модель для `/explain`
+завантажиться при першому виклику.
+
+### Як надіслати тестовий запит
+
+```bash
+# наочне демо для показу (що надіслали → вердикт, очевидність, час, ключові елементи)
+python serve/demo.py
+
+curl http://localhost:8088/health
+
+# скоринг
+curl -X POST http://localhost:8088/predict -H 'Content-Type: application/json' \
+  -d '{"subject":"URGENT wire transfer needed now",
+       "html":"<p>Process a $48,000 wire to a new vendor immediately. Keep this confidential.</p>"}'
+
+# пояснення (топ-токени)
+curl -X POST http://localhost:8088/explain -H 'Content-Type: application/json' \
+  -d '{"subject":"URGENT wire transfer","html":"<p>verify your password now</p>","top_k":8}'
+```
+
+Або відкрити **http://localhost:8088/docs** (Swagger → «Try it out»). `serve/demo.py` і
+`serve/test_client.py` — на stdlib, тож запускаються системним `python3` без залежностей.
+
+### Латентність (ONNX-INT8 vs PyTorch)
+
+Виміряно на демо-прогоні в Docker (CPU, `/predict`, 20 запитів, короткий лист):
+
+| Бекенд | median | p90 | розмір | parity (max \|Δ p_phish\|) |
+|---|---|---|---|---|
+| PyTorch FP32 | 19.0 ms | 21.5 ms | 268 MB | — |
+| **ONNX-INT8** (дефолт) | **13.3 ms** | 19.5 ms | **67 MB** | **0.0014** |
+
+- ONNX-INT8: **×4 менша** модель, ~**1.4× нижча** латентність на одиночному короткому запиті
+  (на батчах/throughput виграш більший); INT8 практично не змінює вихід (`max |Δ p_phish| = 0.0014`).
+- `/explain` (PyTorch + IG): ~**660 ms** у теплому стані; перший виклик ~40 s (лінива підвантаження
+  PyTorch-моделі з реєстру + load).
+- У реальному редакторі `/predict` викликається з **дебаунсом** (~150–250 ms), не на кожен натиск,
+  тож 13 ms з великим запасом покриває реактивний скоринг.
+
+### Артефакти HW3 (`serve/`)
+
+- `scoring.py` — спільний post-processing (препроцес-контракт → калібрація T → формат) для обох бекендів.
+- `onnx_infer.py` — `OnnxScorer` (ONNX Runtime), дефолтний швидкий `/predict`.
+- `infer.py` — `TorchScorer` (PyTorch), fallback `BACKEND=torch`.
+- `explain.py` — `Explainer` (Captum LayerIntegratedGradients) для `/explain`.
+- `export_onnx.py` — офлайн-експорт ONNX-INT8 + parity + реєстрація `distilbert-aug-onnx`.
+- `download_model.py` — тягне ONNX/torch-колекції з реєстру (env-конфіг колекцій/аліасів).
+- `main.py` — FastAPI (`/predict`, `/predict/batch`, `/explain`, `/health`, `/docs`).
+- `preprocess.py` — копія контракту з `src/` (серверна нормалізація байт-у-байт як на тренуванні).
+- `Dockerfile` / `start.sh` — CPU-образ; `start.sh` валідує `WANDB_API_KEY`.
+- `sample_emails.json` — демо-приклади (2 фішинг + 2 legit).
+- `demo.py` — наочне демо для відео (надіслано → вердикт/очевидність/час/ключові елементи).
+- `test_client.py` — компактний клієнт (predict + explain одним прогоном).
+
+### Нюанси
+
+- Температуру `T=1.33` калібрували на логітах **base**-моделі (`data/raw/calibration.json`);
+  для `aug` вона реюзається як апроксимація — керується env `CALIB_T`.
+- ONNX-INT8 — це формат handoff у Whalen: без PyTorch на інференсі, ×4 менша модель і нижча
+  латентність (виміряно вище), що робить реактивний per-keystroke скоринг дешевим. Explain (IG)
+  потребує градієнтів, тому лишається на PyTorch і викликається on-demand.

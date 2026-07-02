@@ -1,16 +1,20 @@
-# HW1 — Data Management stack
-#   - label-studio : annotation UI            -> http://localhost:8080
-#   - minio        : S3-compatible storage     -> API http://localhost:9000, console http://localhost:9001
-#                    used as the DVC remote (bucket: phishing-dvc-storage)
+# Unified stack — HW1 (Data Management) + HW3 (Inference).
+#   HW1  label-studio : annotation UI          -> http://localhost:8080
+#   HW1  minio        : S3 storage (DVC remote) -> API :9000, console http://localhost:9001
+#   HW3  serve        : FastAPI scorer          -> http://localhost:8088  (Swagger: /docs)
+#
+# (HW2 has no long-running service — training runs locally / on Colab.)
 #
 # Usage:
-#   docker compose up -d
-#   # MinIO console: http://localhost:9001  (login: minioadmin / minioadmin)
-#   # the `createbucket` one-shot service auto-creates the DVC bucket on startup
+#   docker compose up -d            # brings the whole stack up in parallel (no port clashes)
+#   docker compose up -d serve      # only the HW3 inference service
+#   docker compose down             # stop everything
 #
+# `serve` needs WANDB_API_KEY (read from ./.env) to pull the model from the W&B registry.
 # Credentials here are LOCAL DEV defaults — never reuse in production.
 
 services:
+  # ─── HW1 ───────────────────────────────────────────────────────────────
   label-studio:
     image: heartexlabs/label-studio:1.13.1
     container_name: ls-phishing
@@ -54,6 +58,27 @@ services:
       mc mb -p local/phishing-dvc-storage &&
       echo 'bucket phishing-dvc-storage ready';
       "
+
+  # ─── HW3 ───────────────────────────────────────────────────────────────
+  serve:
+    build:
+      context: ./serve
+    image: phishing-scorer-serve:latest
+    container_name: phishing-serve
+    ports:
+      - "8088:8080"          # host 8088 -> avoids the label-studio :8080 clash
+    env_file:
+      - .env                 # WANDB_API_KEY (to pull the model from the registry)
+    environment:
+      - BACKEND=onnx         # ONNX-INT8 fast path for /predict; set torch for PyTorch fallback
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 90s      # first boot downloads the ONNX model from the registry
+    restart: unless-stopped
 
 volumes:
   label-studio-data:
