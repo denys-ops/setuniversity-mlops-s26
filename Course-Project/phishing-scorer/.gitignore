@@ -1,0 +1,11 @@
+/data
+# HW2: local training outputs (models go to W&B artifacts, not git)
+/models
+/out
+/wandb
+
+# HW3: models pulled from W&B registry / ONNX export artifacts, never committed
+serve/models/
+serve/wandb/
+serve/__pycache__/
+serve/*.onnx
