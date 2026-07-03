@@ -1,13 +1,17 @@
-# Unified stack — HW1 (Data Management) + HW3 (Inference).
+# Unified stack — HW1 (Data Management) + HW3 (Inference) + HW4 (Monitoring).
 #   HW1  label-studio : annotation UI          -> http://localhost:8080
 #   HW1  minio        : S3 storage (DVC remote) -> API :9000, console http://localhost:9001
-#   HW3  serve        : FastAPI scorer          -> http://localhost:8088  (Swagger: /docs)
+#   HW3  serve        : FastAPI scorer          -> http://localhost:8088  (Swagger: /docs, metrics: /metrics)
+#   HW4  prometheus   : metrics store           -> http://localhost:9090
+#   HW4  grafana      : dashboards              -> http://localhost:3000  (admin/admin)
+#   HW4  evidently    : drift job (on-demand)   -> docker compose run --rm evidently
 #
 # (HW2 has no long-running service — training runs locally / on Colab.)
 #
 # Usage:
 #   docker compose up -d            # brings the whole stack up in parallel (no port clashes)
 #   docker compose up -d serve      # only the HW3 inference service
+#   docker compose run --rm evidently   # bonus: build reference + drift report
 #   docker compose down             # stop everything
 #
 # `serve` needs WANDB_API_KEY (read from ./.env) to pull the model from the W&B registry.
@@ -71,6 +75,9 @@ services:
       - .env                 # WANDB_API_KEY (to pull the model from the registry)
     environment:
       - BACKEND=onnx         # ONNX-INT8 fast path for /predict; set torch for PyTorch fallback
+      - LOG_DIR=/app/logs    # prediction JSONL for the Evidently drift job (HW4)
+    volumes:
+      - ./monitoring/data:/app/logs   # predictions.jsonl -> shared with the evidently job
     healthcheck:
       test: ["CMD", "python", "-c",
              "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
@@ -80,6 +87,57 @@ services:
       start_period: 90s      # first boot downloads the ONNX model from the registry
     restart: unless-stopped
 
+  # ─── HW4 (Monitoring) ──────────────────────────────────────────────────
+  # Prometheus scrapes serve:8080/metrics; Grafana visualises it (auto-provisioned).
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: phishing-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=7d'
+    restart: unless-stopped
+    depends_on:
+      - serve
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: phishing-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_AUTH_ANONYMOUS_ENABLED=true        # dashboard viewable without login (nice for the video)
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
+      - grafana-data:/var/lib/grafana
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+
+  # Bonus — one-shot Evidently drift job. Not started by `up`; run on demand:
+  #   docker compose run --rm evidently
+  evidently:
+    build:
+      context: ./monitoring/evidently
+    image: phishing-scorer-evidently:latest
+    container_name: phishing-evidently
+    profiles: ["tools"]
+    volumes:
+      - ./monitoring/data:/data           # reference.parquet + predictions.jsonl
+      - ./monitoring/reports:/reports     # drift_report.html output
+      - ./data/labeled:/labeled:ro        # HW1 labelled set (reference source)
+
 volumes:
   label-studio-data:
   minio-data:
+  prometheus-data:
+  grafana-data:

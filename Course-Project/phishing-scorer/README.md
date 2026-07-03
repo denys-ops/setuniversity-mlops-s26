@@ -386,3 +386,98 @@ curl -X POST http://localhost:8088/explain -H 'Content-Type: application/json' \
 - ONNX-INT8 — це формат handoff у Whalen: без PyTorch на інференсі, ×4 менша модель і нижча
   латентність (виміряно вище), що робить реактивний per-keystroke скоринг дешевим. Explain (IG)
   потребує градієнтів, тому лишається на PyTorch і викликається on-demand.
+
+---
+
+# HW4 — Моніторинг та Observability
+
+Поверх HW3-сервісу інференсу піднято моніторинг: FastAPI експонує метрики на `/metrics`,
+**Prometheus** їх збирає, **Grafana** малює дашборд (авто-провіжн із репо). Бонусом —
+**Evidently** локальний drift-звіт (data + prediction drift) без хмари/ClickHouse.
+
+**Whalen-звʼязка:** для реактивного per-keystroke скорингу latency — це прямий SLO редактора лур,
+а дрифт вхідного тексту/скорів (нові стилі лур від ред-тімерів) — сигнал на перетренування.
+
+### Стек
+- **Метрики + інструментація:** `prometheus-client` + `prometheus-fastapi-instrumentator` (у `serve/`).
+- **Збір:** Prometheus (scrape `serve:8080/metrics`, 15 s).
+- **Дашборди:** Grafana (datasource + dashboard як provisioning-файли в git — піднімається готовим).
+- **Дрифт (бонус):** Evidently (`DataDriftPreset`) → self-contained HTML.
+
+### Метрики
+
+| Метрика | Тип | Що показує |
+|---|---|---|
+| `phishing_predictions_total{verdict,backend,endpoint}` | Counter | **передбачень/хв** (обовʼязкове), розбивка по вердикту |
+| `phishing_inference_latency_seconds` | Histogram | **час обробки моделлю** (обовʼязкове): avg, p50/p95/p99 |
+| `phishing_p_phish` | Histogram | live-розподіл каліброваного P(phish) — prediction-drift на око |
+| `phishing_obviousness` | Histogram | розподіл шкали 1–10 (продуктова метрика лур) |
+| `http_request_duration_seconds` | Histogram | HTTP RPS + latency по ендпоінтах (авто, instrumentator) |
+
+### Дашборд Grafana
+
+Панелі (auto-provision, `monitoring/grafana/provisioning/dashboards/phishing-scorer.json`):
+predictions/min · avg inference latency · total predictions · phishing share ·
+predictions/min by verdict · inference latency p50/p95/p99 · HTTP requests/min by endpoint ·
+розподіл P(phish) (heatmap).
+
+### Як запустити моніторинг
+
+```bash
+cd Course-Project/phishing-scorer
+docker compose up -d                    # весь стек: serve + prometheus + grafana (+ HW1)
+```
+
+Де дивитися:
+
+| Сервіс | URL |
+|---|---|
+| Grafana (дашборд «Phishing-Scorer — Monitoring (HW4)») | http://localhost:3000 (admin/admin; анонім-перегляд увімкнено) |
+| Prometheus (targets/queries) | http://localhost:9090 |
+| serve — метрики | http://localhost:8088/metrics |
+
+Згенерувати навантаження для дашборда (для відео):
+
+```bash
+python serve/load_gen.py                # ~5 req/s × 120 s на :8088
+RPS=10 DURATION=300 python serve/load_gen.py   # важче/довше
+```
+
+### Дрифт (бонус, Evidently)
+
+Одноразовий job: будує reference з HW1-датасету (проганяє його через `/predict/batch`),
+порівнює з живим логом передбачень (`monitoring/data/predictions.jsonl`) → HTML-звіт.
+
+```bash
+# спершу треба трохи трафіку (див. load_gen.py вище), тоді:
+docker compose run --rm evidently
+# -> monitoring/reports/drift_report.html   (data + prediction drift по text_len, n_links, p_phish, obviousness, verdict)
+```
+
+### Перевірено E2E (Docker, CPU)
+
+- Prometheus target `phishing-serve` → **UP**; Grafana-дашборд провіжниться автоматично.
+- Під `RPS=10`: `sum(rate(phishing_predictions_total[1m]))*60` ≈ **274 передбач./хв**,
+  avg inference latency ≈ **18.6 ms**, p95 ≈ **45.5 ms**.
+- Evidently-звіт згенеровано (reference 35 рядків vs current 259) — дрифт по вхідних фічах і скорах видно.
+
+<!-- Скріншоти дашборда під навантаженням: -->
+<!-- ![Grafana dashboard](docs/hw4-grafana.png) -->
+
+### Артефакти HW4
+
+- `serve/metrics.py` — доменні Prometheus-колектори + `record_prediction()`.
+- `serve/predlog.py` — append передбачень у `predictions.jsonl` (фічі для дрифту).
+- `serve/load_gen.py` — генератор навантаження для демо (stdlib-only).
+- `serve/main.py` — інструментація FastAPI + `/metrics`, запис метрик/логу у `/predict[/batch]`.
+- `monitoring/prometheus/prometheus.yml` — scrape-конфіг.
+- `monitoring/grafana/provisioning/…` — datasource + dashboard JSON.
+- `monitoring/evidently/{build_reference,drift_report}.py`, `run.sh`, `Dockerfile` — drift-job.
+
+### Нюанси
+
+- `monitoring/data/` і `monitoring/reports/` — рантайм-дані (gitignored, лишається `.gitkeep`).
+- Grafana й Prometheus резолвлять `serve`/`prometheus` по імені в межах compose-мережі;
+  порти хоста (3000/9090) підібрані без конфліктів із HW1 (8080/9000/9001) та HW3 (8088).
+- `docker compose down` зупиняє **весь** стек (разом із HW1 label-studio) — для запису відео
+  лишай його піднятим.

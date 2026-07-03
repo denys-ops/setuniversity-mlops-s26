@@ -9,3 +9,10 @@ serve/models/
 serve/wandb/
 serve/__pycache__/
 serve/*.onnx
+
+# HW4: runtime monitoring data (live prediction log, generated reference + drift report)
+monitoring/data/*
+monitoring/reports/*
+!monitoring/data/.gitkeep
+!monitoring/reports/.gitkeep
+serve/logs/

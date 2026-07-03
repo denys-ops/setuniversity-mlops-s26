@@ -1,0 +1,5 @@
+# HW4 bonus — offline data/prediction drift report (no cloud, no ClickHouse).
+evidently>=0.7,<0.8
+pandas==2.2.3
+pyarrow==17.0.0
+requests==2.32.3

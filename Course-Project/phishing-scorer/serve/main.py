@@ -10,6 +10,7 @@ Endpoints:
   POST /predict         -> score a single email (fast path)
   POST /predict/batch   -> score a list of emails
   POST /explain         -> score + per-token attributions (on-demand, PyTorch)
+  GET  /metrics         -> Prometheus metrics (HW4 monitoring)
   GET  /docs            -> interactive Swagger UI (auto)
 
 Env: BACKEND=onnx|torch (default onnx), ONNX_DIR, MODEL_DIR, CALIB_T, THRESHOLD.
@@ -21,15 +22,21 @@ import time
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
+from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel, Field
 
 import download_model as dl
+import metrics as m
+from predlog import log_prediction
 
 BACKEND = os.environ.get("BACKEND", "onnx").lower()
 
-app = FastAPI(title="Phishing-Obviousness Scorer", version="1.1",
+app = FastAPI(title="Phishing-Obviousness Scorer", version="1.2",
               description="Calibrated phishing verdict + 1-10 obviousness score, "
-                          "with on-demand token-level explanations (HW3).")
+                          "on-demand token-level explanations (HW3), Prometheus metrics (HW4).")
+
+# HW4 — auto HTTP metrics (request count + latency histograms per endpoint) on GET /metrics.
+Instrumentator().instrument(app).expose(app, include_in_schema=False)
 scorer = None        # ONNX or PyTorch, loaded at startup
 explainer = None     # PyTorch + Captum, lazily loaded on first /explain
 
@@ -91,14 +98,26 @@ def health() -> dict:
 def predict(email: EmailIn) -> dict:
     if scorer is None:
         raise HTTPException(503, "model not loaded yet")
-    return scorer.score(email.html, email.subject)
+    t0 = time.perf_counter()
+    result = scorer.score(email.html, email.subject)
+    dt = time.perf_counter() - t0
+    m.record_prediction(result, "predict", dt)
+    log_prediction(email.html, email.subject, result, "predict", dt * 1000)
+    return result
 
 
 @app.post("/predict/batch", response_model=list[PredictionOut])
 def predict_batch(batch: BatchIn) -> list[dict]:
     if scorer is None:
         raise HTTPException(503, "model not loaded yet")
-    return scorer.score_batch([e.model_dump() for e in batch.emails])
+    emails = [e.model_dump() for e in batch.emails]
+    t0 = time.perf_counter()
+    results = scorer.score_batch(emails)
+    dt = (time.perf_counter() - t0) / max(len(results), 1)  # per-email latency
+    for e, r in zip(emails, results):
+        m.record_prediction(r, "predict_batch", dt)
+        log_prediction(e.get("html", ""), e.get("subject", ""), r, "predict_batch", dt * 1000)
+    return results
 
 
 @app.post("/explain")

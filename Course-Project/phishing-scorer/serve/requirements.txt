@@ -14,3 +14,7 @@ onnxruntime==1.23.2
 
 # Explainability (/explain, on-demand Integrated Gradients)
 captum==0.8.0
+
+# HW4 monitoring — Prometheus instrumentation + /metrics endpoint
+prometheus-client==0.21.1
+prometheus-fastapi-instrumentator==7.0.0
