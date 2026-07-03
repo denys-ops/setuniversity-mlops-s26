@@ -1,0 +1,143 @@
+name: CI/CD — Phishing Scorer
+
+# HW5 — CI/CD for the phishing-obviousness scorer (Course-Project/phishing-scorer).
+# One manual run = a full train -> register -> build -> smoke-test -> publish loop.
+#
+#   train:  CPU "smoke-train" (tiny subset, 1 epoch) -> logs + links the model into an
+#           ISOLATED W&B registry collection (distilbert-ci). Proves the training path
+#           works without a GPU; the production distilbert-aug collection is never touched.
+#   deploy: builds the serve image, boots it against the just-trained CI model, smoke-tests
+#           /health + /predict, then pushes the image to GHCR.
+#
+# Trigger: workflow_dispatch (manual). Secret required: WANDB_API_KEY.
+
+on:
+  workflow_dispatch:
+    inputs:
+      wandb_project:
+        description: "W&B project for the CI run (isolated from prod)"
+        required: false
+        default: "phishing-scorer-ci"
+      ci_collection:
+        description: "W&B registry collection to register/pull the CI model"
+        required: false
+        default: "distilbert-ci"
+
+defaults:
+  run:
+    working-directory: Course-Project/phishing-scorer
+
+jobs:
+  # --------------------------------------------------------------------------- #
+  # 1) TRAIN — CPU smoke-train, then link the model into the CI registry collection
+  # --------------------------------------------------------------------------- #
+  train:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install CPU deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch==2.2.2 --index-url https://download.pytorch.org/whl/cpu
+          pip install -r ci/requirements-ci-train.txt
+
+      - name: Smoke-train + register to CI registry
+        env:
+          WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
+          WANDB_PROJECT: ${{ inputs.wandb_project }}
+          DATA_SOURCE: hf          # rebuild splits from HuggingFace (no MinIO/DVC in CI)
+          SMOKE: "1"               # tiny subset + 1 epoch (src/train.py hook)
+          LINK_REGISTRY: ${{ inputs.ci_collection }}   # link artifact -> wandb-registry-model/<coll>
+        run: |
+          cd src
+          python train.py distilbert --variant base
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Train job"
+            echo ""
+            echo "- Mode: CPU smoke-train (\`SMOKE=1\`, \`--variant base\`, \`DATA_SOURCE=hf\`)"
+            echo "- W&B project: \`${{ inputs.wandb_project }}\` (isolated from prod)"
+            echo "- Registered: \`wandb-registry-model/${{ inputs.ci_collection }}:latest\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # --------------------------------------------------------------------------- #
+  # 2) DEPLOY — build serve image, smoke-test the CI model, push to GHCR
+  # --------------------------------------------------------------------------- #
+  deploy:
+    needs: train
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve image name (GHCR requires lowercase owner)
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/phishing-scorer-serve" >> "$GITHUB_ENV"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build serve image
+        run: docker build -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" serve
+
+      - name: Smoke-test container (serves the freshly-trained CI model)
+        env:
+          WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
+          WANDB_PROJECT: ${{ inputs.wandb_project }}
+          BACKEND: torch
+          MODEL_COLLECTION: ${{ inputs.ci_collection }}
+          MODEL_ALIAS: latest
+        run: |
+          docker run -d --name serve -p 8080:8080 \
+            -e WANDB_API_KEY -e WANDB_PROJECT -e BACKEND \
+            -e MODEL_COLLECTION -e MODEL_ALIAS \
+            "$IMAGE:${{ github.sha }}"
+
+          echo "waiting for /health (first boot pulls the model from the registry)..."
+          for i in $(seq 1 36); do
+            if curl -sf http://localhost:8080/health | grep -q '"status":"ok"'; then
+              echo "healthy after ${i} tries"; break
+            fi
+            sleep 5
+          done
+
+          if ! curl -sf http://localhost:8080/health | grep -q '"status":"ok"'; then
+            echo "::error::service did not become healthy"; docker logs serve; exit 1
+          fi
+
+          echo "running stdlib smoke-test client..."
+          API_URL=http://localhost:8080 python3 serve/test_client.py
+
+      - name: Push image to GHCR
+        run: |
+          docker push "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:latest"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Deploy job"
+            echo ""
+            echo "- Image: \`${IMAGE}:${{ github.sha }}\` (+ \`:latest\`)"
+            echo "- Smoke-tested with \`BACKEND=torch\`, model \`${{ inputs.ci_collection }}:latest\`"
+            echo "- Pushed to GHCR (see the repo's Packages)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Cleanup
+        if: always()
+        run: docker rm -f serve || true

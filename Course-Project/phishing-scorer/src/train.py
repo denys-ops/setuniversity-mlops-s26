@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -36,7 +37,6 @@ MODELS_DIR = PROJECT_ROOT / "models"
 def load_params() -> dict:
     p = yaml.safe_load((PROJECT_ROOT / "params.yaml").read_text())
     # env overrides (handy on Colab: DATA_SOURCE=hf, WANDB_PROJECT=...)
-    import os
     if os.environ.get("DATA_SOURCE"):
         p["data"]["source"] = os.environ["DATA_SOURCE"]
     if os.environ.get("WANDB_PROJECT"):
@@ -123,6 +123,15 @@ def run_distilbert(p: dict, variant: str, base_model: str | None) -> None:
     splits = get_splits(p["data"]["source"])
     train_df, val_df, test_df = splits["train"], splits["val"], splits["test"]
 
+    # CI smoke-train (SMOKE=1): tiny subset so a full train->register->deploy loop runs
+    # on a CPU GitHub runner in ~1-2 min. Not a real model — proves the pipeline works.
+    smoke = bool(os.environ.get("SMOKE"))
+    if smoke:
+        train_df = train_df.sample(min(150, len(train_df)), random_state=p["seed"])
+        val_df = val_df.sample(min(40, len(val_df)), random_state=p["seed"])
+        test_df = test_df.sample(min(40, len(test_df)), random_state=p["seed"])
+        print(f"SMOKE mode: train={len(train_df)} val={len(val_df)} test={len(test_df)}")
+
     tokenizer = AutoTokenizer.from_pretrained(name)
 
     def to_ds(df):
@@ -139,6 +148,10 @@ def run_distilbert(p: dict, variant: str, base_model: str | None) -> None:
         train_data = train_df
         lr, epochs = p["train"]["lr"], p["train"]["epochs"]
         run_name, out_name = "distilbert-base", "distilbert-base"
+
+    if smoke:
+        epochs = 1
+    max_steps = 20 if smoke else -1  # -1 => transformers uses num_train_epochs
 
     cfg = {"variant": variant, "model": name, "max_length": max_len, "lr": lr,
            "epochs": epochs, "batch_size": p["train"]["batch_size"],
@@ -160,7 +173,7 @@ def run_distilbert(p: dict, variant: str, base_model: str | None) -> None:
         per_device_eval_batch_size=p["train"]["batch_size"], num_train_epochs=epochs,
         weight_decay=p["train"]["weight_decay"],
         eval_strategy="epoch" if variant == "base" else "no",
-        save_strategy="no", logging_steps=50,
+        save_strategy="no", logging_steps=50, max_steps=max_steps,
         report_to="wandb", run_name=run_name,
         fp16=(device == "cuda"), seed=p["seed"])
 
@@ -187,6 +200,14 @@ def run_distilbert(p: dict, variant: str, base_model: str | None) -> None:
     art = wandb.Artifact(out_name, type="model", metadata={**cfg, **{f"test_{k}": v for k, v in m.items()}})
     art.add_dir(str(save_dir))
     wandb.log_artifact(art, aliases=["latest", variant])
+    # CI (LINK_REGISTRY=<collection>): link the artifact into a Model Registry collection so
+    # the deploy job can pull it. Kept env-gated + isolated (e.g. distilbert-ci) to avoid
+    # touching the production distilbert-aug collection. Same call as serve/export_onnx.py.
+    link = os.environ.get("LINK_REGISTRY")
+    if link:
+        wandb.run.link_artifact(art, target_path=f"wandb-registry-model/{link}",
+                                aliases=["latest", "ci"])
+        print(f"linked -> wandb-registry-model/{link}:latest")
     wandb.finish()
     print("saved model ->", save_dir)
 

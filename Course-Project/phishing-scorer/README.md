@@ -481,3 +481,84 @@ docker compose run --rm evidently
   порти хоста (3000/9090) підібрані без конфліктів із HW1 (8080/9000/9001) та HW3 (8088).
 - `docker compose down` зупиняє **весь** стек (разом із HW1 label-studio) — для запису відео
   лишай його піднятим.
+
+---
+
+# HW5 — CI/CD для ML (GitHub Actions)
+
+Один ручний запуск = повна петля **train → register → build → smoke-test → publish**.
+Пайплайн лежить у корені форку: `.github/workflows/ci-cd.yml`.
+
+**Чесний дизайн під безкоштовні раннери:** справжній fine-tune DistilBERT робиться на Colab GPU;
+GitHub-раннери — CPU-only з лімітом хвилин, а дані — у локальному MinIO (DVC, недосяжний з хмари).
+Тому крок тренування — **CPU smoke-train** (крихітний сабсет + 1 епоха): доводить, що train-петля
+працює, і **реєструє модель у W&B**, а деплой збирає serve-образ і піднімає його на цій моделі.
+
+**Ізоляція від проду:** CI працює у W&B-проєкті `phishing-scorer-ci` і реєструє в окрему колекцію
+`wandb-registry-model/distilbert-ci`. Продова `distilbert-aug` / `distilbert-aug-onnx` (яку тягне
+Whalen) **не чіпається** сміттєвими CI-вагами.
+
+### Пайплайн (`ci-cd.yml`, тригер `workflow_dispatch`)
+
+| Job | Кроки | Ключове |
+|---|---|---|
+| **train** | checkout → CPU-torch + `ci/requirements-ci-train.txt` → smoke-train | `src/train.py distilbert --variant base` з `SMOKE=1 DATA_SOURCE=hf LINK_REGISTRY=distilbert-ci` → лінк у `wandb-registry-model/distilbert-ci:latest` |
+| **deploy** (`needs: train`) | login GHCR → `docker build serve` → run + `/health` + `test_client.py` → `docker push` | образ `ghcr.io/<owner>/phishing-scorer-serve:{sha,latest}`; контейнер піднято з `BACKEND=torch MODEL_COLLECTION=distilbert-ci` (свіжа CI-модель) |
+
+Другий (опційний) workflow `.github/workflows/ci.yml` — легкий per-PR build-check
+(`on: pull_request`, `paths: Course-Project/phishing-scorer/**`): просто збирає serve-образ,
+щоб Dockerfile не ламався. Без секретів і деплою.
+
+### Тригери
+
+- **`workflow_dispatch`** (головний) — ручний запуск усього пайплайна одним кліком (зручно для демо).
+  Inputs: `wandb_project` (default `phishing-scorer-ci`), `ci_collection` (default `distilbert-ci`).
+- **`pull_request`** (опційний, `ci.yml`) — build-check на PR, що чіпає `phishing-scorer/**`.
+
+### Секрети (GitHub → Settings → Secrets → Actions)
+
+| Секрет | Навіщо |
+|---|---|
+| `WANDB_API_KEY` | train пушить/лінкує модель у registry; deploy пулить її в контейнер |
+| `GITHUB_TOKEN` | вбудований, автоматичний — push образу в GHCR (`permissions: packages: write`) |
+
+### Як запустити
+
+1. Додати секрет `WANDB_API_KEY` у репо.
+2. GitHub → **Actions** → **CI/CD — Phishing Scorer** → **Run workflow** (гілка `hw5-cicd`).
+3. `train` (зелений) реєструє CI-модель → `deploy` (зелений) публікує образ у **Packages** (GHCR).
+
+Локально відтворити перед пушем:
+
+```bash
+cd Course-Project/phishing-scorer
+# smoke-train (≈1–2 хв на CPU) — реєструє distilbert-ci
+SMOKE=1 DATA_SOURCE=hf WANDB_PROJECT=phishing-scorer-ci LINK_REGISTRY=distilbert-ci \
+  PYTHONPATH=src python src/train.py distilbert --variant base
+# образ + smoke-test на свіжій CI-моделі
+docker build -t serve-test serve
+docker run -d -p 8080:8080 -e WANDB_API_KEY -e BACKEND=torch \
+  -e WANDB_PROJECT=phishing-scorer-ci -e MODEL_COLLECTION=distilbert-ci -e MODEL_ALIAS=latest \
+  serve-test
+curl -s localhost:8080/health                       # {"status":"ok",...}
+API_URL=http://localhost:8080 python3 serve/test_client.py
+```
+
+### Артефакти HW5
+
+- `.github/workflows/ci-cd.yml` — головний пайплайн (train + deploy).
+- `.github/workflows/ci.yml` — опційний per-PR build-check.
+- `ci/requirements-ci-train.txt` — slim CPU-депи для smoke-train.
+- `src/train.py` — env-хуки `SMOKE` (сабсемпл + 1 епоха) та `LINK_REGISTRY` (лінк у registry);
+  поза CI поведінка не змінюється.
+
+### Нюанси
+
+- **Deploy = deployable-артефакт** (образ у GHCR) + smoke-test, а не живий хмарний сервіс —
+  свідомий вибір (без хмарного акаунта/вартості). Образ готовий до `docker run` будь-де.
+- Smoke-train дає **невалідну** модель (мета — довести пайплайн); справжні ваги — з Colab GPU (HW2).
+- deploy стартує з `BACKEND=torch` (тягне PyTorch-модель `distilbert-ci`), бо ONNX-експорт CI-моделі
+  не робимо; прод-ONNX (`distilbert-aug-onnx:int8`) лишається каноном для реального сервінгу.
+- `.env` (з `WANDB_API_KEY`) ігнорується кореневим `.gitignore` — у CI ключ береться лише з Secrets.
+
+<!-- Відео-демо (workflow_dispatch → train+deploy зелені → GHCR-пакет): <ПОСИЛАННЯ-НА-ВІДЕО> -->
