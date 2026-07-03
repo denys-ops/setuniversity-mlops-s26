@@ -1,0 +1,14 @@
+# HW4 — tell Grafana to load dashboard JSON files from this folder on startup.
+apiVersion: 1
+
+providers:
+  - name: phishing-scorer
+    orgId: 1
+    folder: ""
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 15
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/provisioning/dashboards
+      foldersFromFilesStructure: false

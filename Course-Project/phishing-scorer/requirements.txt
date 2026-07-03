@@ -1,0 +1,24 @@
+accelerate==1.14.0
+beautifulsoup4==4.14.3
+captum==0.8.0
+datasets==5.0.0
+matplotlib==3.10.9
+nbconvert==7.17.1
+nbformat==5.10.4
+numpy==1.26.4
+onnx==1.22.0
+onnxruntime==1.23.2
+optimum==2.1.0
+pandas==3.0.3
+scikit-learn==1.9.0
+seaborn==0.13.2
+torch==2.2.2
+transformers==4.57.6
+
+# ─── HW1 Data Management ───
+dvc[s3]==3.55.2
+pathspec==0.12.1   # pin: dvc/scmrepo needs _DIR_MARK; newer pathspec drops it
+
+# ─── HW2 Training + Tracking ───
+wandb==0.28.0
+PyYAML==6.0.3
