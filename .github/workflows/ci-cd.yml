@@ -22,6 +22,11 @@ on:
         description: "W&B registry collection to register/pull the CI model"
         required: false
         default: "distilbert-ci"
+  # Also run straight from the feature branch: workflow_dispatch alone needs the file on the
+  # default branch to show a "Run" button, but push events use the workflow from the branch
+  # itself. Safe to drop this once the workflow lives on main.
+  push:
+    branches: [hw5-cicd]
 
 defaults:
   run:
@@ -50,10 +55,10 @@ jobs:
       - name: Smoke-train + register to CI registry
         env:
           WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
-          WANDB_PROJECT: ${{ inputs.wandb_project }}
+          WANDB_PROJECT: ${{ inputs.wandb_project || 'phishing-scorer-ci' }}
           DATA_SOURCE: hf          # rebuild splits from HuggingFace (no MinIO/DVC in CI)
           SMOKE: "1"               # tiny subset + 1 epoch (src/train.py hook)
-          LINK_REGISTRY: ${{ inputs.ci_collection }}   # link artifact -> wandb-registry-model/<coll>
+          LINK_REGISTRY: ${{ inputs.ci_collection || 'distilbert-ci' }}   # link artifact -> wandb-registry-model/<coll>
         run: |
           cd src
           python train.py distilbert --variant base
@@ -65,8 +70,8 @@ jobs:
             echo "### Train job"
             echo ""
             echo "- Mode: CPU smoke-train (\`SMOKE=1\`, \`--variant base\`, \`DATA_SOURCE=hf\`)"
-            echo "- W&B project: \`${{ inputs.wandb_project }}\` (isolated from prod)"
-            echo "- Registered: \`wandb-registry-model/${{ inputs.ci_collection }}:latest\`"
+            echo "- W&B project: \`${{ inputs.wandb_project || 'phishing-scorer-ci' }}\` (isolated from prod)"
+            echo "- Registered: \`wandb-registry-model/${{ inputs.ci_collection || 'distilbert-ci' }}:latest\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # --------------------------------------------------------------------------- #
@@ -97,9 +102,9 @@ jobs:
       - name: Smoke-test container (serves the freshly-trained CI model)
         env:
           WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
-          WANDB_PROJECT: ${{ inputs.wandb_project }}
+          WANDB_PROJECT: ${{ inputs.wandb_project || 'phishing-scorer-ci' }}
           BACKEND: torch
-          MODEL_COLLECTION: ${{ inputs.ci_collection }}
+          MODEL_COLLECTION: ${{ inputs.ci_collection || 'distilbert-ci' }}
           MODEL_ALIAS: latest
         run: |
           docker run -d --name serve -p 8080:8080 \
@@ -134,7 +139,7 @@ jobs:
             echo "### Deploy job"
             echo ""
             echo "- Image: \`${IMAGE}:${{ github.sha }}\` (+ \`:latest\`)"
-            echo "- Smoke-tested with \`BACKEND=torch\`, model \`${{ inputs.ci_collection }}:latest\`"
+            echo "- Smoke-tested with \`BACKEND=torch\`, model \`${{ inputs.ci_collection || 'distilbert-ci' }}:latest\`"
             echo "- Pushed to GHCR (see the repo's Packages)"
           } >> "$GITHUB_STEP_SUMMARY"
 
