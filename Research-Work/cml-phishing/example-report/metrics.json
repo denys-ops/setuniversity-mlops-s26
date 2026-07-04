@@ -1,0 +1,11 @@
+{
+  "accuracy": 0.8,
+  "precision": 1.0,
+  "recall": 0.6666666666666666,
+  "f1": 0.8,
+  "spearman_obviousness": 0.6263984747935277,
+  "latency_ms": {
+    "ONNX-INT8": 12.707185931503773,
+    "PyTorch-FP32": 23.483671946451068
+  }
+}

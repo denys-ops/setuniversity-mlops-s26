@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CML — Continuous Machine Learning · Дослідницька робота</title>
+<style>
+  :root{
+    --bg:#0f1720; --panel:#16212e; --ink:#e8eef5; --muted:#9fb0c3;
+    --accent:#37b3a8; --accent2:#5aa9e6; --line:#2a3a4d; --warn:#e0a458; --good:#5cc9a7;
+    --maxw:1000px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:var(--bg); color:var(--ink);
+    font:18px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    overflow:hidden;
+  }
+  .deck{height:100vh;width:100vw;position:relative}
+  .slide{
+    position:absolute;inset:0;display:none;flex-direction:column;justify-content:center;
+    padding:5vh 7vw 9vh;max-width:var(--maxw);margin:0 auto;
+  }
+  .slide.active{display:flex;animation:fade .35s ease}
+  @keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  h1{font-size:clamp(30px,5vw,52px);line-height:1.1;margin:.1em 0 .3em}
+  h2{font-size:clamp(24px,3.4vw,36px);margin:0 0 .6em;color:#fff}
+  h2 .kicker{display:block;font-size:14px;font-weight:600;letter-spacing:.12em;
+    text-transform:uppercase;color:var(--accent);margin-bottom:.5em}
+  p{margin:.35em 0}
+  ul{margin:.3em 0 .3em;padding-left:1.15em}
+  li{margin:.4em 0}
+  .muted{color:var(--muted)}
+  .accent{color:var(--accent)}
+  strong{color:#fff}
+  .pill{display:inline-block;padding:.2em .7em;border:1px solid var(--line);border-radius:999px;
+    font-size:14px;color:var(--muted);margin:.2em .3em .2em 0}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:1.4em}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:1em 1.2em}
+  .card h3{margin:.1em 0 .5em;font-size:19px}
+  .good h3{color:var(--good)} .warn h3{color:var(--warn)}
+  table{border-collapse:collapse;width:100%;font-size:16px;margin:.3em 0}
+  th,td{border-bottom:1px solid var(--line);padding:.5em .6em;text-align:left;vertical-align:top}
+  th{color:var(--accent2);font-weight:600}
+  code{background:#0b1219;border:1px solid var(--line);border-radius:6px;padding:.08em .4em;
+    font:15px/1.4 "SF Mono",Menlo,Consolas,monospace;color:#cfe8e4}
+  pre{background:#0b1219;border:1px solid var(--line);border-radius:12px;padding:1em 1.2em;
+    overflow:auto;font:15px/1.5 "SF Mono",Menlo,Consolas,monospace;color:#cfe8e4}
+  .imgrow{display:grid;grid-template-columns:repeat(3,1fr);gap:1em;align-items:end;margin-top:.6em}
+  .imgrow figure{margin:0;background:#fff;border-radius:10px;padding:.4em;border:1px solid var(--line)}
+  .imgrow img{width:100%;display:block;border-radius:6px}
+  .imgrow figcaption{color:#12212e;font-size:13px;text-align:center;padding-top:.3em;font-weight:600}
+  .big{font-size:clamp(22px,3vw,30px)}
+  .metric{display:flex;gap:.6em;flex-wrap:wrap;margin:.4em 0}
+  .metric .m{background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    padding:.5em .8em;min-width:120px}
+  .metric .m b{display:block;font-size:24px;color:#fff}
+  .metric .m span{font-size:13px;color:var(--muted)}
+  .foot{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:space-between;
+    align-items:center;padding:.6em 1.4em;font-size:13px;color:var(--muted);
+    border-top:1px solid var(--line);background:rgba(10,16,23,.7);backdrop-filter:blur(6px)}
+  .dots{display:flex;gap:6px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--line);cursor:pointer}
+  .dot.on{background:var(--accent)}
+  .nav{position:fixed;top:0;bottom:0;width:16vw;cursor:pointer;z-index:5}
+  .nav.left{left:0} .nav.right{right:0}
+  .title-wrap{gap:.2em}
+  .title-wrap .sub{font-size:clamp(18px,2.4vw,24px);color:var(--muted)}
+  .tag{color:var(--accent);font-weight:600}
+  .demo-steps li{margin:.6em 0}
+  .hl{background:linear-gradient(transparent 60%, rgba(55,179,168,.28) 0)}
+  @media (max-width:720px){.grid2,.imgrow{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="deck" id="deck">
+
+  <!-- 1 — Title -->
+  <section class="slide title-wrap">
+    <h2><span class="kicker">Дослідницька робота · MLOps · CI/CD для ML</span></h2>
+    <h1>CML — Continuous<br>Machine Learning</h1>
+    <p class="sub">Приносить показники якості моделі туди, де рецензують код — у Pull Request.</p>
+    <p style="margin-top:1.2em">
+      <span class="pill">Інструмент: CML (Iterative, автори DVC)</span>
+      <span class="pill">Живий приклад: phishing-scorer</span>
+    </p>
+    <p class="muted" style="margin-top:1.4em">Автор: Денис Кондратюк · <span class="tag">cml.dev</span></p>
+  </section>
+
+  <!-- 2 — Problem -->
+  <section class="slide">
+    <h2><span class="kicker">Навіщо</span>CI/CD для ML: у чому проблема?</h2>
+    <p>Класичний CI/CD дає просту відповідь на кожну зміну коду: <strong>тести пройшли або ні</strong> —
+       зелена чи червона галочка.</p>
+    <p>Для машинного навчання цього <strong>замало</strong>. Зміна коду або даних змінює не
+       «проходить / не проходить», а <span class="hl">якість моделі</span>: точність, повноту, характер помилок.</p>
+    <div class="card" style="margin-top:.8em">
+      <p style="margin:0">Ці числа зазвичай осідають у <strong>журналах запуску</strong> або в окремому
+      сервісі трекінгу (у нашому проєкті — Weights&nbsp;&amp;&nbsp;Biases). Рецензент Pull Request
+      <strong>їх не бачить</strong> і мусить шукати вручну.</p>
+    </div>
+  </section>
+
+  <!-- 3 — What is CML -->
+  <section class="slide">
+    <h2><span class="kicker">Ідея</span>Що таке CML</h2>
+    <p>Невеликий інструмент <strong>командного рядка</strong>, який приносить показники моделі
+       <span class="hl">прямо в обговорення Pull Request</span> — звітом з таблицями та графіками.</p>
+    <ul>
+      <li><strong>Git-орієнтований підхід:</strong> історія якості моделі живе <em>поряд</em> з історією коду.</li>
+      <li>Один крок у GitHub Actions + одна команда — і рецензент бачить метрики там само, де читає діф.</li>
+      <li>Порівняння з базовою гілкою: видно, зміна <span class="accent">покращила</span> модель чи
+          <span style="color:var(--warn)">погіршила</span>.</li>
+    </ul>
+    <p class="muted">Автори — компанія Iterative, ті самі, що зробили DVC (версіонування даних).</p>
+  </section>
+
+  <!-- 4 — Commands -->
+  <section class="slide">
+    <h2><span class="kicker">Функціональність</span>Основні команди</h2>
+    <table>
+      <tr><th>Команда</th><th>Призначення</th></tr>
+      <tr><td><code>cml comment create</code></td><td>опублікувати Markdown-звіт коментарем до PR або коміту</td></tr>
+      <tr><td><code>cml check</code></td><td>звіт як «перевірку» GitHub (статус поряд з тестами)</td></tr>
+      <tr><td><code>cml pr</code></td><td>автоматично відкрити PR зі зміненими файлами (напр. оновленими метриками)</td></tr>
+      <tr><td><code>cml runner</code></td><td>підняти обчислювальний вузол (у т.ч. хмарний з GPU) на час одного завдання</td></tr>
+      <tr><td><code>cml tensorboard</code></td><td>посилання на інтерактивний перегляд кривих навчання</td></tr>
+    </table>
+    <p class="muted" style="margin-top:.6em">У нашому прикладі використовується перша й найпростіша — <code>cml comment create</code>.</p>
+  </section>
+
+  <!-- 5 — How it connects -->
+  <section class="slide">
+    <h2><span class="kicker">Як під'єднується</span>Один крок у CI — і звіт у PR</h2>
+    <div class="grid2">
+      <div>
+        <ul>
+          <li>Дія <code>iterative/setup-cml</code> ставить інструмент у Actions.</li>
+          <li>Скрипт формує <code>report.md</code>; <code>cml comment create</code> публікує його.</li>
+          <li>Зображення звіту CML <strong>вивантажує сам</strong>.</li>
+          <li>Авторизація — стандартний <code>GITHUB_TOKEN</code>, <strong>окремих секретів не треба</strong>.</li>
+        </ul>
+        <p class="muted">Працює з GitHub, GitLab і Bitbucket.</p>
+      </div>
+      <div class="card">
+        <h3 class="accent">Місце в екосистемі</h3>
+        <p>CML <strong>доповнює DVC</strong> (версіонування даних) і <strong>не конкурує</strong> напряму
+           з трекінгом експериментів (W&amp;B / MLflow).</p>
+        <p style="margin-bottom:0">Її вужча спеціалізація — саме <span class="hl">поверхня Pull Request</span>
+           у CI/CD-конвеєрі.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6 — Pros -->
+  <section class="slide">
+    <h2><span class="kicker">Аналіз · 1/2</span>Переваги</h2>
+    <div class="grid2">
+      <div class="card good"><h3>Мінімум інфраструктури</h3>
+        Не потрібні власний сервер чи БД — один крок у Actions і одна команда. Низький поріг входу.</div>
+      <div class="card good"><h3>Метрики в процесі рецензування</h3>
+        Показники й графіки потрапляють у PR, де їх бачить рецензент — без походу в журнали.</div>
+      <div class="card good"><h3>Порівняння з базою</h3>
+        Зручно показувати різницю метрик відносно <code>main</code> — краще чи гірше стало.</div>
+      <div class="card good"><h3>Незалежність від платформи</h3>
+        GitHub, GitLab, Bitbucket; сам вивантажує зображення. <br>
+        <span class="muted">+ <code>cml runner</code> — хмарні GPU-вузли на вимогу.</span></div>
+    </div>
+  </section>
+
+  <!-- 7 — Cons -->
+  <section class="slide">
+    <h2><span class="kicker">Аналіз · 2/2 · збалансовано</span>Недоліки</h2>
+    <div class="grid2">
+      <div class="card warn"><h3>Сповільнена підтримка ядра</h3>
+        Останній реліз CLI — <strong>0.20.6 (жовт. 2024)</strong>, майже два роки без нових
+        можливостей; проєкт у режимі підтримки. Для навчання ок, для продакшену — ризик.</div>
+      <div class="card warn"><h3>Перетин з трекінгом</h3>
+        Якщо вже є W&amp;B / MLflow (як у нас) — частина цінності дублюється; ті сервіси дають багатший огляд.</div>
+      <div class="card warn"><h3>Головна цінність не очевидна</h3>
+        <code>cml runner</code> (хмарні вузли) потребує доступів до хмари й не показується «в один клік».</div>
+      <div class="card warn"><h3>Ще одна мова в стеку</h3>
+        Сам застосунок — на Node.js, тоді як увесь ML-стек на Python. Додатковий елемент оточення.</div>
+    </div>
+  </section>
+
+  <!-- 8 — Live example integration -->
+  <section class="slide">
+    <h2><span class="kicker">Приклад · реально запускався</span>Інтеграція в проєкт курсу</h2>
+    <p>Замість штучного прикладу з документації — CML під'єднано до наявного класифікатора
+       <strong>«очевидності фішингу»</strong>. Модель уже навчена й лежить у реєстрі W&amp;B; CML лише
+       публікує звіт про її якість у PR.</p>
+    <p style="margin:.3em 0 .5em">Ключовий принцип — <strong>без дублювання коду</strong>.</p>
+    <p>Скрипт оцінювання не переписує скоринг: імпортує наявні модулі з <code>serve/</code> (єдине джерело правди)
+       і додає лише шар оцінювання та звіту.</p>
+    <table>
+      <tr><th>Файл</th><th>Роль</th></tr>
+      <tr><td><code>ci/evaluate.py</code></td><td>оцінює модель, малює графіки, збирає <code>report.md</code></td></tr>
+      <tr><td><code>ci/metrics_baseline.json</code></td><td>базові метрики для показу різниці ▲/▼</td></tr>
+      <tr><td><code>.github/workflows/cml.yml</code></td><td>окремий workflow: на кожен PR тягне модель → оцінює → публікує звіт</td></tr>
+    </table>
+    <p class="muted">Workflow <strong>додатковий</strong>: не навчає й не розгортає, не чіпає HW5-конвеєр <code>ci-cd.yml</code>.</p>
+  </section>
+
+  <!-- 9 — What the report shows + plots -->
+  <section class="slide">
+    <h2><span class="kicker">Що показує звіт</span>На розміченому вручну наборі (N=35)</h2>
+    <ul style="margin-bottom:.2em">
+      <li><strong>Якість</strong> (безпечний / фішинг): правильність, точність, повнота, F1.</li>
+      <li><strong>Калібрація</strong>: кореляція Спірмена між людською оцінкою «очевидності» 1–10 і оцінкою моделі.</li>
+      <li><strong>Швидкодія</strong>: час одного передбачення — швидкий (ONNX-INT8) vs звичайний (PyTorch).</li>
+    </ul>
+    <div class="imgrow">
+      <figure><img src="example-report/confusion_matrix.png" alt="матриця помилок"><figcaption>Матриця помилок</figcaption></figure>
+      <figure><img src="example-report/calibration.png" alt="калібрація"><figcaption>Людина vs модель (Спірмен)</figcaption></figure>
+      <figure><img src="example-report/latency.png" alt="латентність"><figcaption>Латентність (batch=1)</figcaption></figure>
+    </div>
+  </section>
+
+  <!-- 10 — Real results -->
+  <section class="slide">
+    <h2><span class="kicker">Результат</span>Реальний результат запуску</h2>
+    <div class="metric">
+      <div class="m"><b>0.80</b><span>Правильність</span></div>
+      <div class="m"><b>1.00</b><span>Точність</span></div>
+      <div class="m"><b>0.67</b><span>Повнота</span></div>
+      <div class="m"><b>0.80</b><span>F1</span></div>
+      <div class="m"><b>0.63</b><span>Спірмен (людина↔модель)</span></div>
+      <div class="m"><b>≈13/≈23</b><span>мс: ONNX vs PyTorch</span></div>
+    </div>
+    <div class="card" style="margin-top:.8em">
+      <p style="margin:0">Читається так: модель <strong>не дає хибних тривог</strong> (точність 1.00), але
+      <strong>пропускає частину фішингу</strong> (повнота 0.67 — це «неочевидні» листи); швидкий варіант
+      приблизно <strong>вдвічі меткіший</strong> за звичайний. Спірмен 0.63 — модель упорядковує листи за
+      очевидністю переважно так само, як людина.</p>
+    </div>
+    <p class="muted" style="margin-top:.6em">Той самий код виконується локально і в Actions;
+       <code>report.md</code> + PNG збережено в <code>example-report/</code>.</p>
+  </section>
+
+  <!-- 11 — Demo cue -->
+  <section class="slide">
+    <h2><span class="kicker">Демонстрація</span>Живе демо — у Pull Request</h2>
+    <ol class="demo-steps">
+      <li>Відкриваю PR зі зміною в межах <code>phishing-scorer</code> (напр. правлю поріг
+          <code>THRESHOLD</code> або температуру <code>CALIB_T</code> у <code>serve/scoring.py</code>).</li>
+      <li>Workflow <code>cml.yml</code> тягне модель з реєстру → <code>ci/evaluate.py</code> оцінює.</li>
+      <li><strong>Бот CML публікує коментар</strong> у PR: таблиці, графіки та стрілки
+          <span class="accent">▲</span>/<span style="color:var(--warn)">▼</span> відносно базових метрик.</li>
+    </ol>
+    <p class="big">→ Показую цей коментар вживу.</p>
+    <p class="muted"><code>cml comment create</code> публікує лише в середовищі Actions; локально формується той самий звіт без публікації.</p>
+  </section>
+
+  <!-- 12 — Conclusion + sources -->
+  <section class="slide">
+    <h2><span class="kicker">Підсумок</span>Коли CML доречна</h2>
+    <ul>
+      <li><strong>Так:</strong> потрібно показувати якість моделі там, де рецензують код, з мінімумом інфраструктури.</li>
+      <li><strong>Обережно:</strong> ядро розвивається повільно; якщо вже є W&amp;B/MLflow — цінність частково дублюється.</li>
+      <li><strong>Практичний приклад:</strong> інтеграція в реальний проєкт курсу (phishing-scorer) — звіт поверх наявного <code>serve/</code>, без дублювання коду.</li>
+    </ul>
+    <div class="card" style="margin-top:.6em">
+      <h3 class="accent" style="margin-top:0">Джерела</h3>
+      <p style="margin:.2em 0">Репозиторій: <code>github.com/iterative/cml</code> · Документація: <code>cml.dev/doc/usage</code></p>
+      <p style="margin:.2em 0">Випуски: <code>github.com/iterative/cml/releases</code> · Анонс: <code>dvc.org/blog/cml-release</code></p>
+    </div>
+    <p class="muted" style="margin-top:1em">Дякую за увагу — запитання?</p>
+  </section>
+
+</div>
+
+<div class="nav left"  id="prev" title="Назад (←)"></div>
+<div class="nav right" id="next" title="Далі (→)"></div>
+
+<div class="foot">
+  <span id="label"></span>
+  <span class="dots" id="dots"></span>
+  <span id="counter"></span>
+</div>
+
+<script>
+  const slides=[...document.querySelectorAll('.slide')];
+  const dotsEl=document.getElementById('dots');
+  const counter=document.getElementById('counter');
+  const label=document.getElementById('label');
+  const titles=["CML","Проблема","Що таке CML","Команди","Під'єднання","Переваги","Недоліки",
+                "Приклад","Звіт","Результати","Демо","Підсумок"];
+  let i=0;
+  slides.forEach((_,n)=>{const d=document.createElement('span');d.className='dot';
+    d.onclick=()=>go(n);dotsEl.appendChild(d);});
+  const dots=[...document.querySelectorAll('.dot')];
+  function go(n){
+    i=Math.max(0,Math.min(slides.length-1,n));
+    slides.forEach((s,k)=>s.classList.toggle('active',k===i));
+    dots.forEach((d,k)=>d.classList.toggle('on',k===i));
+    counter.textContent=(i+1)+" / "+slides.length;
+    label.textContent=titles[i]||"";
+  }
+  document.getElementById('next').onclick=()=>go(i+1);
+  document.getElementById('prev').onclick=()=>go(i-1);
+  document.addEventListener('keydown',e=>{
+    if(['ArrowRight','PageDown',' '].includes(e.key)){e.preventDefault();go(i+1);}
+    else if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();go(i-1);}
+    else if(e.key==='Home')go(0); else if(e.key==='End')go(slides.length-1);
+  });
+  go(0);
+</script>
+</body>
+</html>
