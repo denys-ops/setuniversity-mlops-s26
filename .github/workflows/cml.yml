@@ -1,0 +1,80 @@
+name: CML — model report
+
+# Research-Work (CI/CD for ML) — CML demo.
+#
+# On a pull request that touches the phishing-scorer, this workflow pulls the already-
+# trained model from the W&B registry, scores the hand-labelled set, and posts a
+# metrics + plots report straight into the PR conversation via `cml comment create`.
+# It is ADDITIVE: it does not train, deploy, or modify the HW5 pipeline (ci-cd.yml).
+#
+# What it demonstrates: instead of hiding model quality in run logs or a separate W&B
+# tab, CML surfaces it where code is reviewed — the pull request.
+#
+# Secret required: WANDB_API_KEY (already present from HW5). GITHUB_TOKEN is provided by
+# Actions and is used by CML to post the comment.
+
+on:
+  pull_request:
+    paths:
+      - "Course-Project/phishing-scorer/**"
+      - ".github/workflows/cml.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write        # CML uploads report images to a storage branch
+  pull-requests: write   # CML posts the comment on the PR
+  checks: write
+
+defaults:
+  run:
+    working-directory: Course-Project/phishing-scorer
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: iterative/setup-cml@v2
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install deps (report + CPU torch for the latency bar)
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch==2.2.2 --index-url https://download.pytorch.org/whl/cpu
+          pip install -r ci/requirements-ci-report.txt
+
+      - name: Pull the trained model from the W&B registry
+        env:
+          WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
+        run: |
+          python - <<'PY'
+          import sys; sys.path.insert(0, "serve")
+          import download_model
+          download_model.download_onnx()    # -> models/onnx  (ONNX-INT8, the served path)
+          download_model.download_torch()   # -> models/serve (FP32, for the latency bar)
+          PY
+
+      - name: Evaluate + build the CML report
+        run: python ci/evaluate.py
+
+      - name: Post the report into the pull request
+        working-directory: Course-Project/phishing-scorer/ci/out
+        env:
+          REPO_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: cml comment create report.md
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "### CML model report"
+            echo ""
+            echo "- Scored \`ci/data/labeled_v1.parquet\` (committed snapshot) through the ONNX-INT8 serving path"
+            echo "- Report posted to the PR via \`cml comment create\`"
+            echo "- Artefacts: \`ci/out/report.md\`, \`ci/out/*.png\`, \`ci/out/metrics.json\`"
+          } >> "$GITHUB_STEP_SUMMARY"

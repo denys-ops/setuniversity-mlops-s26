@@ -1,0 +1,13 @@
+# Research-Work (CML) — deps for the model-report job in .github/workflows/cml.yml.
+# This job SCORES an already-trained model (pulled from the W&B registry) and renders a
+# report; it does not train. torch is optional (only for the PyTorch latency bar) and is
+# installed separately from the CPU wheel index in the workflow.
+transformers==4.57.6
+onnxruntime==1.23.2
+scikit-learn==1.9.0
+pandas==3.0.3
+numpy==1.26.4
+pyarrow==18.1.0          # pandas parquet reader
+matplotlib==3.10.9
+beautifulsoup4==4.14.3   # serve/preprocess.py (html_to_scoring_text)
+wandb==0.28.0            # pull the model from the registry

@@ -1,0 +1,29 @@
+name: CI — build check
+
+# HW5 (optional CI half) — lightweight per-PR gate: builds the serve image to prove the
+# Dockerfile stays valid. No secrets, no training, no deploy. Scoped to changes under the
+# phishing-scorer project so it never fires on unrelated course folders.
+# The full train -> deploy pipeline lives in ci-cd.yml (manual workflow_dispatch).
+
+on:
+  pull_request:
+    paths:
+      - "Course-Project/phishing-scorer/**"
+      - ".github/workflows/ci.yml"
+
+defaults:
+  run:
+    working-directory: Course-Project/phishing-scorer
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build serve image (no push)
+        run: docker build -t phishing-scorer-serve:ci serve
+
+      - name: Summary
+        if: always()
+        run: echo "Built \`phishing-scorer-serve:ci\` from serve/Dockerfile ✔" >> "$GITHUB_STEP_SUMMARY"

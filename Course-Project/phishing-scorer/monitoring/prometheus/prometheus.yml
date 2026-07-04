@@ -1,0 +1,17 @@
+# HW4 — Prometheus scrape config for the phishing-scorer inference service.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # Prometheus itself
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # The HW3 FastAPI service — /metrics exposed by prometheus-fastapi-instrumentator.
+  # `serve` is the compose service name; it listens on 8080 inside the monitoring network.
+  - job_name: phishing-serve
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["serve:8080"]
