@@ -4,6 +4,10 @@
 /out
 /wandb
 
+# Research-Work (CML): per-run report output (report.md + PNGs are regenerated each run;
+# the committed reference lives in ci/metrics_baseline.json and Research-Work/)
+ci/out/
+
 # HW3: models pulled from W&B registry / ONNX export artifacts, never committed
 serve/models/
 serve/wandb/
